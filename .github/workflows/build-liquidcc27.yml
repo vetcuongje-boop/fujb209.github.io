@@ -13,31 +13,72 @@ on:
 permissions:
   contents: read
 
+# LUU Y QUAN TRONG ve arm64e:
+# RootHide Bootstrap tren A12+ bat buoc slice arm64e (ban arm64 don bi preflight tu choi).
+# Nhung slice arm64e build bang toolchain Linux thong thuong (L1ghtmann) mang ABI cu,
+# iOS 15+ tu choi nap ("code signature invalid" trong Settings). Chi toolchain cua Apple
+# (macOS/Xcode hoac ban fork LLVM cua Apple trong Swift toolchain cho Linux) moi tao duoc
+# slice arm64e ABI moi dung chuan. Vi vay workflow co 2 job song song:
+#   - build-macos:   macOS + Xcode (chuan nhat, nhung runner macOS co the ket hang cho
+#                    voi repo public)
+#   - build-ubuntu:  Ubuntu + Swift toolchain (kabiroberai, fork LLVM cua Apple) + ldid Procursus
+# Ca hai deu build ARCHS=arm64e voi THEOS_PACKAGE_SCHEME=roothide.
+
 jobs:
-  build:
-    name: Build (${{ matrix.name }})
-    # Ubuntu: roothide/theos cross-compile duoc tren Linux (clang + ldid kem theo trong
-    # toolchain submodule), tranh hang cho macOS runner va tiet kiem phut build.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Tam thoi chi build roothide (RootHide Bootstrap, iphoneos-arm64e) de test nhanh.
-          # Muon build ca Dopamine (rootless, iphoneos-arm64) thi them lai dong:
-          #   - { name: rootless, scheme: "rootless", arch: iphoneos-arm64 }
-          - { name: roothide, scheme: "roothide", arch: iphoneos-arm64e }
+  build-macos:
+    name: Build macOS (roothide arm64e)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cai cong cu (gmake, ldid)
+        run: brew install make ldid
+
+      - name: Cai Theos (roothide fork) + iOS 16.5 SDK
+        run: |
+          # Bat buoc fork roothide/theos: upstream khong co package scheme "roothide".
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/sdks"
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$HOME/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Dat Architecture trong control
+        working-directory: LiquidCC
+        run: |
+          sed -i '' "s/^Architecture:.*/Architecture: iphoneos-arm64e/" control
+          grep '^Architecture' control
+
+      - name: Build (roothide, arm64e)
+        working-directory: LiquidCC
+        run: |
+          set +e
+          gmake clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e > /tmp/build.log 2>&1
+          rc=$?
+          tail -n 30 /tmp/build.log
+          grep -E "error:|fatal error|Error [0-9]|No such file|not found|undefined symbol|requires|does not exist|You do not have" /tmp/build.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done
+          if [ $rc -ne 0 ]; then echo "::error::BUILD_FAIL rc=$rc"; exit $rc; fi
+          ls -la packages
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiquidCC-roothide-macos-arm64e
+          path: LiquidCC/packages/*.deb
+          if-no-files-found: error
+
+  build-ubuntu:
+    name: Build Ubuntu Swift toolchain (roothide arm64e)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - name: Cai cong cu host Linux (make, fakeroot, rsync, dpkg...)
         run: |
-          # Dung list cua chinh install-theos cho distro Debian/Ubuntu.
-          # Cai tung package mot de mot package loi khong keo theo ca buoc,
-          # va bao qua annotation (::error::) de doc duoc ngay tren trang run.
+          # Danh sach cua install-theos cho Debian/Ubuntu, them libz3-dev (Swift toolchain)
+          # va libplist cho plistutil. Cai tung package mot + bao loi qua annotation.
           sudo add-apt-repository -y universe 2>/dev/null || true
           sudo apt-get update || sudo apt-get update || true
-          for p in build-essential fakeroot rsync curl perl zip git libtinfo6 dpkg-dev xz-utils libplist-utils libplist-2.0-4; do
+          for p in build-essential fakeroot rsync curl perl zip git libtinfo6 libz3-dev dpkg-dev xz-utils libplist-utils libplist-2.0-4; do
             sudo apt-get install -y "$p" || echo "::error::APT_FAIL: khong cai duoc package $p"
           done
           for b in make rsync fakeroot zip perl dpkg-deb xz; do
@@ -47,44 +88,40 @@ jobs:
 
       - name: Cai Theos (roothide fork) + iOS 16.5 SDK
         run: |
-          # Bat buoc dung fork roothide/theos: upstream theos khong co package scheme
-          # "roothide" -> make dung ngay voi loi "'roothide' package scheme does not exist".
-          # Fork nay tuong thich nguoc voi upstream, build duoc ca rootless lan roothide.
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
           git clone --depth 1 https://github.com/theos/sdks.git "$HOME/sdks"
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: Cai iOS toolchain cho Linux (clang + ldid kem theo)
+      - name: Cai Swift toolchain (fork LLVM cua Apple) + ldid Procursus
         run: |
-          # Clone theos thuong khong kem toolchain: tren Linux phai tai clang/ldid
-          # cross-compile cho iOS nhu install-theos van lam (L1ghtmann/llvm-project).
-          # Giai nen vao toolchain/ -> $THEOS/toolchain/linux/iphone/bin/clang (+ ldid),
-          # Theos tu tim ldid theo PATH nay nen them vao GITHUB_PATH.
-          curl -sL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$(uname -m).tar.xz" -o /tmp/ios-toolchain.tar.xz
-          tar -xJf /tmp/ios-toolchain.tar.xz -C "$HOME/theos/toolchain/"
+          # Swift toolchain cua kabiroberai dung LLVM fork cua Apple nen tao duoc
+          # slice arm64e ABI moi; toolchain L1ghtmann thong thuong thi khong.
+          if [ "$(uname -m)" = "aarch64" ]; then TC=swift-5.8-ubuntu20.04-aarch64.tar.xz; else TC=swift-5.8-ubuntu20.04.tar.xz; fi
+          curl -sL "https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/$TC" -o /tmp/swift-tc.tar.xz
+          tar -xJf /tmp/swift-tc.tar.xz -C "$HOME/theos/toolchain/"
           ls "$HOME/theos/toolchain/linux/iphone/bin" | head -30
           test -x "$HOME/theos/toolchain/linux/iphone/bin/clang"
+          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version > /tmp/clang.log 2>&1 || echo "::error::CLANG_FAIL: $(head -c 300 /tmp/clang.log)"
+          # ldid ban Procursus (v2.1.5) de trong PATH truoc toolchain
+          mkdir -p "$HOME/ldidbin"
+          curl -sL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_$(uname -m)" -o "$HOME/ldidbin/ldid"
+          chmod +x "$HOME/ldidbin/ldid"
           echo "$HOME/theos/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
+          echo "$HOME/ldidbin" >> "$GITHUB_PATH"
 
       - name: Dat Architecture trong control
         working-directory: LiquidCC
         run: |
-          sed -i "s/^Architecture:.*/Architecture: ${{ matrix.arch }}/" control
+          sed -i "s/^Architecture:.*/Architecture: iphoneos-arm64e/" control
           grep '^Architecture' control
 
-      - name: Build (${{ matrix.scheme }})
+      - name: Build (roothide, arm64e)
         working-directory: LiquidCC
         run: |
-          # Gom log build vao file roi dua cac dong loi len annotation (::error::)
-          # de doc duoc ngay tren trang run ma khong can mo log day du.
           set +e
-          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version > /tmp/clang.log 2>&1 || echo "::error::CLANG_FAIL: $(head -c 300 /tmp/clang.log)"
-          # ARCHS=arm64 ke ca voi roothide: slice arm64e build tren Linux mang ABI cu,
-          # iOS 15+ tren A12+ tu choi nap ("code signature invalid"). Slice arm64 don
-          # van nap duoc vao process arm64e; control giu iphoneos-arm64e cho Bootstrap.
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}" ARCHS=arm64 > /tmp/build.log 2>&1
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e > /tmp/build.log 2>&1
           rc=$?
           tail -n 30 /tmp/build.log
           grep -E "error:|fatal error|Error [0-9]|No such file|not found|undefined symbol|requires|does not exist|You do not have" /tmp/build.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done
@@ -94,6 +131,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidCC-${{ matrix.name }}-${{ matrix.arch }}
+          name: LiquidCC-roothide-ubuntu-arm64e
           path: LiquidCC/packages/*.deb
           if-no-files-found: error
