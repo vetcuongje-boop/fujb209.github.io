@@ -16,7 +16,9 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.name }})
-    runs-on: macos-latest # Theos can Xcode day du nen phai la runner macOS
+    # Ubuntu: roothide/theos cross-compile duoc tren Linux (clang + ldid kem theo trong
+    # toolchain submodule), tranh hang cho macOS runner va tiet kiem phut build.
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -28,8 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cai cong cu (GNU make, ldid, dpkg)
-        run: brew install make ldid dpkg
+      - name: Cai cong cu (make, clang, ldid, dpkg, perl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make clang perl git dpkg-dev xz-utils
+          sudo apt-get install -y ldid || true
 
       - name: Cai Theos (roothide fork) + iOS 16.5 SDK
         run: |
@@ -45,20 +50,18 @@ jobs:
       - name: Dat Architecture trong control
         working-directory: LiquidCC
         run: |
-          sed -i '' "s/^Architecture:.*/Architecture: ${{ matrix.arch }}/" control
+          sed -i "s/^Architecture:.*/Architecture: ${{ matrix.arch }}/" control
           grep '^Architecture' control
 
       - name: Build (${{ matrix.scheme }})
         working-directory: LiquidCC
         run: |
-          gmake clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}"
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}"
           ls -la packages
           for f in packages/*.deb; do echo "== $f"; dpkg-deb -f "$f"; dpkg-deb -c "$f"; done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidCC27-${{ matrix.name }}
+          name: LiquidCC-${{ matrix.name }}-${{ matrix.arch }}
           path: LiquidCC/packages/*.deb
           if-no-files-found: error
-
-
