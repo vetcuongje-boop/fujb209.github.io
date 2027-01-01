@@ -37,7 +37,7 @@ jobs:
           # va bao qua annotation (::error::) de doc duoc ngay tren trang run.
           sudo add-apt-repository -y universe 2>/dev/null || true
           sudo apt-get update || sudo apt-get update || true
-          for p in build-essential fakeroot rsync curl perl zip git libtinfo6 dpkg-dev xz-utils; do
+          for p in build-essential fakeroot rsync curl perl zip git libtinfo6 dpkg-dev xz-utils libplist-utils libplist-2.0-4; do
             sudo apt-get install -y "$p" || echo "::error::APT_FAIL: khong cai duoc package $p"
           done
           for b in make rsync fakeroot zip perl dpkg-deb xz; do
