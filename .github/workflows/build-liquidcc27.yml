@@ -30,11 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cai cong cu (make, clang, ldid, dpkg, perl)
+      - name: Cai cong cu host Linux (make, fakeroot, rsync, dpkg...)
         run: |
+          # Dung list cua chinh install-theos cho distro Debian/Ubuntu.
           sudo apt-get update
-          sudo apt-get install -y make clang perl git dpkg-dev xz-utils
-          sudo apt-get install -y ldid || true
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 dpkg-dev xz-utils
 
       - name: Cai Theos (roothide fork) + iOS 16.5 SDK
         run: |
@@ -46,6 +46,18 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Cai iOS toolchain cho Linux (clang + ldid kem theo)
+        run: |
+          # Clone theos thuong khong kem toolchain: tren Linux phai tai clang/ldid
+          # cross-compile cho iOS nhu install-theos van lam (L1ghtmann/llvm-project).
+          # Giai nen vao toolchain/ -> $THEOS/toolchain/linux/iphone/bin/clang (+ ldid),
+          # Theos tu tim ldid theo PATH nay nen them vao GITHUB_PATH.
+          curl -sL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$(uname -m).tar.xz" -o /tmp/ios-toolchain.tar.xz
+          tar -xJf /tmp/ios-toolchain.tar.xz -C "$HOME/theos/toolchain/"
+          ls "$HOME/theos/toolchain/linux/iphone/bin" | head -30
+          test -x "$HOME/theos/toolchain/linux/iphone/bin/clang"
+          echo "$HOME/theos/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
 
       - name: Dat Architecture trong control
         working-directory: LiquidCC
