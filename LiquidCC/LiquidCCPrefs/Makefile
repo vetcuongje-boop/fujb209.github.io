@@ -1,3 +1,5 @@
+include $(THEOS)/makefiles/common.mk
+
 BUNDLE_NAME = LiquidCCPrefs
 LiquidCCPrefs_FILES = LiquidCCRootListController.m LiquidCCGlassController.m LiquidCCMoreListController.m LiquidCCPlaceController.m LiquidCCSliderCell.m
 LiquidCCPrefs_CFLAGS = -fobjc-arc
