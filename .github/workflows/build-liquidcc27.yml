@@ -59,3 +59,5 @@ jobs:
           if-no-files-found: error
 
 # spam build lan 2 (macos-14, roothide)
+
+# spam build lan 3 (macos-14, roothide)
