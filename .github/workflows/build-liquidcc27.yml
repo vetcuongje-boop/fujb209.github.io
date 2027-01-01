@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.name }})
-    runs-on: macos-latest # Theos can Xcode day du nen phai la runner macOS
+    runs-on: macos-14 # Theos can Xcode day du nen phai la runner macOS
     strategy:
       fail-fast: false
       matrix:
