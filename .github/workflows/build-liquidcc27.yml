@@ -77,7 +77,15 @@ jobs:
       - name: Build (${{ matrix.scheme }})
         working-directory: LiquidCC
         run: |
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}"
+          # Gom log build vao file roi dua cac dong loi len annotation (::error::)
+          # de doc duoc ngay tren trang run ma khong can mo log day du.
+          set +e
+          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version > /tmp/clang.log 2>&1 || echo "::error::CLANG_FAIL: $(head -c 300 /tmp/clang.log)"
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}" > /tmp/build.log 2>&1
+          rc=$?
+          tail -n 30 /tmp/build.log
+          grep -E "error:|fatal error|Error [0-9]|No such file|not found|undefined symbol|requires|does not exist|You do not have" /tmp/build.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done
+          if [ $rc -ne 0 ]; then echo "::error::BUILD_FAIL rc=$rc"; exit $rc; fi
           ls -la packages
           for f in packages/*.deb; do echo "== $f"; dpkg-deb -f "$f"; dpkg-deb -c "$f"; done
 
