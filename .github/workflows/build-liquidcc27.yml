@@ -57,3 +57,5 @@ jobs:
           name: LiquidCC27-${{ matrix.name }}
           path: LiquidCC27/packages/*.deb
           if-no-files-found: error
+
+# spam build lan 2 (macos-14, roothide)
