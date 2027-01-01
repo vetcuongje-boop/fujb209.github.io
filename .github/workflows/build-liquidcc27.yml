@@ -63,6 +63,61 @@ jobs:
           if [ $rc -ne 0 ]; then echo "::error::BUILD_FAIL rc=$rc"; exit $rc; fi
           ls -la packages
 
+      - name: Phan tich Mach-O (doc qua annotation)
+        working-directory: LiquidCC
+        run: |
+          python3 - <<'PYEOF'
+          import struct, glob, os, hashlib
+          def verify(data, base_off, sig):
+              do, ds = sig
+              sb = data[base_off+do:base_off+do+ds]
+              if len(sb) < 8: return "shortSuperblob"
+              magic, slen, count = struct.unpack_from(">III", sb, 0)
+              if magic != 0xFADE0CC0: return f"badSuperMagic=0x{magic:08x}"
+              for i in range(count):
+                  etype, eoff = struct.unpack_from(">II", sb, 8+i*8)
+                  if etype != 0: continue
+                  cd = sb[eoff:]
+                  cmagic, clen, cver, cflags, hoff, ioff, nspec, ncode, climit = struct.unpack_from(">IIIIIIIII", cd, 0)
+                  if cmagic != 0xFADE0C02: return f"badCDMagic=0x{cmagic:08x}"
+                  hsize, htype, psize = cd[36], cd[37], 1 << cd[39]
+                  bad = 0
+                  for pg in range(ncode):
+                      exp = cd[hoff+pg*hsize:hoff+(pg+1)*hsize]
+                      st = base_off + pg*psize
+                      en = min(st+psize, base_off+climit)
+                      h = (hashlib.sha256(data[st:en]).digest() if htype==2 else hashlib.sha1(data[st:en]).digest())[:hsize]
+                      if h != exp: bad += 1
+                  return f"CDver=0x{cver:x} flags=0x{cflags:x} hashType={htype} page={psize} ncode={ncode} codeLimit=0x{climit:x} BADPAGES={bad}"
+              return "noCodeDirectory"
+          def dump(path):
+              data=open(path,"rb").read()
+              magic=struct.unpack_from("<I",data,0)[0]
+              slices=[]
+              if magic==0xCAFEBABE:
+                  n=struct.unpack_from(">I",data,4)[0]
+                  for i in range(n):
+                      ct,cs,o,sz=struct.unpack_from(">IIII",data,8+i*20); slices.append((ct,cs,o))
+              else:
+                  ct,cs=struct.unpack_from("<II",data,4); slices.append((ct,cs,0))
+              for ct,cs,o in slices:
+                  ncmds=struct.unpack_from("<I",data,o+16)[0]
+                  has_chain=False; sig=None; p=o+32
+                  for _ in range(ncmds):
+                      cmd,csz=struct.unpack_from("<II",data,p)
+                      if cmd==0x80000034: has_chain=True
+                      if cmd==0x1D: sig=struct.unpack_from("<II",data,p+8)
+                      p+=csz
+                  siginfo="NONE"
+                  if sig:
+                      do,ds=sig
+                      bm=struct.unpack_from(">I",data,o+do)[0] if do+4<=len(data) else 0
+                      siginfo=f"dataoff=0x{do:x} size=0x{ds:x} magic=0x{bm:08x} {verify(data,o,sig)}"
+                  print(f"::warning::MACHO {os.path.basename(path)} cpu=0x{ct:x} sub=0x{cs:x} chained={has_chain} codesig[{siginfo}]")
+          for f in glob.glob(".theos/obj/arm64e/LiquidCC.dylib")+glob.glob(".theos/obj/arm64e/LiquidCCPrefs.bundle/LiquidCCPrefs"):
+              dump(f)
+          PYEOF
+
       - uses: actions/upload-artifact@v4
         with:
           name: LiquidCC-roothide-macos-arm64e
@@ -124,6 +179,9 @@ jobs:
         working-directory: LiquidCC
         run: |
           set +e
+          export PATH="$HOME/ldidbin:$PATH"
+          echo "::warning::LDID_USED: $(command -v ldid)"
+          echo "::warning::TOOLCHAIN_LDID: $(test -x "$HOME/theos/toolchain/linux/iphone/bin/ldid" && echo present || echo absent)"
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e > /tmp/build.log 2>&1
           rc=$?
           tail -n 30 /tmp/build.log
@@ -139,7 +197,29 @@ jobs:
           rm -rf /tmp/debx && mkdir -p /tmp/debx
           (cd /tmp/debx && ar x "$OLDPWD/$DEB" && tar -xf data.tar.*)
           python3 - <<'PYEOF'
-          import struct, glob, os
+          import struct, glob, os, hashlib
+          def verify(data, base_off, sig):
+              do, ds = sig
+              sb = data[base_off+do:base_off+do+ds]
+              if len(sb) < 8: return "shortSuperblob"
+              magic, slen, count = struct.unpack_from(">III", sb, 0)
+              if magic != 0xFADE0CC0: return f"badSuperMagic=0x{magic:08x}"
+              for i in range(count):
+                  etype, eoff = struct.unpack_from(">II", sb, 8+i*8)
+                  if etype != 0: continue
+                  cd = sb[eoff:]
+                  cmagic, clen, cver, cflags, hoff, ioff, nspec, ncode, climit = struct.unpack_from(">IIIIIIIII", cd, 0)
+                  if cmagic != 0xFADE0C02: return f"badCDMagic=0x{cmagic:08x}"
+                  hsize, htype, psize = cd[36], cd[37], 1 << cd[39]
+                  bad = 0
+                  for pg in range(ncode):
+                      exp = cd[hoff+pg*hsize:hoff+(pg+1)*hsize]
+                      st = base_off + pg*psize
+                      en = min(st+psize, base_off+climit)
+                      h = (hashlib.sha256(data[st:en]).digest() if htype==2 else hashlib.sha1(data[st:en]).digest())[:hsize]
+                      if h != exp: bad += 1
+                  return f"CDver=0x{cver:x} flags=0x{cflags:x} hashType={htype} page={psize} ncode={ncode} codeLimit=0x{climit:x} BADPAGES={bad}"
+              return "noCodeDirectory"
           def dump(path):
               data=open(path,"rb").read()
               magic=struct.unpack_from("<I",data,0)[0]
@@ -162,7 +242,7 @@ jobs:
                   if sig:
                       do,ds=sig
                       bm=struct.unpack_from(">I",data,o+do)[0] if do+4<=len(data) else 0
-                      siginfo=f"dataoff=0x{do:x} size=0x{ds:x} blobMagic=0x{bm:08x}"
+                      siginfo=f"dataoff=0x{do:x} size=0x{ds:x} magic=0x{bm:08x} {verify(data,o,sig)}"
                   print(f"::warning::MACHO {os.path.basename(path)} cpu=0x{ct:x} sub=0x{cs:x} chained={has_chain} codesig[{siginfo}]")
           for f in glob.glob("/tmp/debx/**/LiquidCCPrefs",recursive=True)+glob.glob("/tmp/debx/**/LiquidCC.dylib",recursive=True):
               dump(f)
