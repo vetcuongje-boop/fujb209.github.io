@@ -1,5 +1,5 @@
 BUNDLE_NAME = LiquidCCPrefs
-LiquidCCPrefs_FILES = LiquidCCRootListController.m LiquidCCGlassController.m LiquidCCMoreListController.m LiquidCCPlaceController.m
+LiquidCCPrefs_FILES = LiquidCCRootListController.m LiquidCCGlassController.m LiquidCCMoreListController.m LiquidCCPlaceController.m LiquidCCSliderCell.m
 LiquidCCPrefs_CFLAGS = -fobjc-arc
 LiquidCCPrefs_FRAMEWORKS = UIKit Foundation
 LiquidCCPrefs_PRIVATE_FRAMEWORKS = Preferences

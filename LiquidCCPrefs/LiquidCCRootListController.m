@@ -2,6 +2,9 @@
 #import <Preferences/PSSpecifier.h>
 #import <spawn.h>
 #import "LiquidCCPrefsHelpers.h"
+#import "LiquidCCSliderCell.h"
+
+extern char **environ;
 
 @interface LiquidCCRootListController : PSListController
 @end
@@ -12,45 +15,82 @@
 @interface LiquidCCPlaceController : PSListController
 @end
 
-extern char **environ;
-
 @implementation LiquidCCRootListController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"CC27";
+    UIButton *respringBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [respringBtn setTitle:LCLoc(@"respring") forState:UIControlStateNormal];
+    respringBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    respringBtn.tintColor = UIColor.whiteColor;
+    respringBtn.backgroundColor = [UIColor colorWithWhite:0.16 alpha:0.92];
+    respringBtn.layer.cornerRadius = 18;
+    respringBtn.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
+    respringBtn.layer.borderWidth = 0.5;
+    respringBtn.contentEdgeInsets = UIEdgeInsetsMake(6, 14, 6, 14);
+    [respringBtn addTarget:self action:@selector(lc_askRespring) forControlEvents:UIControlEventTouchUpInside];
+    [respringBtn sizeToFit];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:respringBtn];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    _specifiers = nil;
+    [super viewWillAppear:animated];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    PSSpecifier *specifier = [self specifierAtIndexPath:indexPath];
+    if ([[specifier propertyForKey:@"lcSlider"] boolValue]) {
+        LiquidCCSliderCell *cell = [tableView dequeueReusableCellWithIdentifier:@"LiquidCCSliderCell"];
+        if (!cell) cell = [[LiquidCCSliderCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LiquidCCSliderCell"];
+        [cell configureWithSpecifier:specifier];
+        return cell;
+    }
+    return [super tableView:tableView cellForRowAtIndexPath:indexPath];
+}
 
 - (NSArray *)specifiers {
     if (!_specifiers) {
         NSMutableArray *specs = [NSMutableArray array];
 
-        // Enable Tweak
-        [specs addObject:LCPGroupFooter([PSSpecifier emptyGroupSpecifier], @"Respring after turning this on or off.")];
-        [specs addObject:LCPSwitch(self, @"enabled", @"Enable Tweak", YES)];
+        [specs addObject:LCPGroupFooter([PSSpecifier emptyGroupSpecifier], LCLoc(@"enableNote"))];
+        [specs addObject:LCPSwitch(self, @"enabled", LCLoc(@"enable"), YES)];
 
-        // Effects
-        [specs addObject:LCPGroup(@"Effects")];
-        [specs addObject:LCPSwitch(self, @"menuMorph", @"Water Drop Panels", YES)];
-        PSSpecifier *style = LCPSegmented(self, @"morphStyle", @"Effect Style", 1, 3, 3, 2);
-        [specs addObject:style];
-        LCPGroupFooter(style, nil);
-        // footer cho hang Effect Style dat tren group ke tiep bang cach gan footerText vao specifier
-        [style setProperty:@"Choose how panels open and close. Liquid + Refraction is closest to iOS 27 and requires Light Refraction." forKey:@"footerText"];
-        [specs addObject:LCPSwitch(self, @"pressGel", @"Stretch Buttons on Touch", YES)];
-        PSSpecifier *bounce = LCPSlider(self, @"bounce", @"Bounce", 0, 1, 0.5);
-        [bounce setProperty:@"Buttons bounce with the force of your swipe when you open Control Center or change pages. Drag all the way left to match iOS 27." forKey:@"footerText"];
-        [specs addObject:bounce];
+        [specs addObject:LCPGroup(LCLoc(@"effects"))];
+        [specs addObject:LCPSwitch(self, @"menuMorph", LCLoc(@"waterDrop"), YES)];
+        [specs addObject:LCPSwitch(self, @"pressGel", LCLoc(@"pressGel"), YES)];
 
-        // Panels and Buttons
-        [specs addObject:LCPGroupFooter(LCPGroup(@"Panels and Buttons"), @"Adjust the height of the status bar and controls, and move the buttons at the top of Control Center.")];
-        [specs addObject:LCPLink(self, @"place", @"Display Positions", [LiquidCCPlaceController class])];
-        [specs addObject:LCPSwitch(self, @"anchor", @"Open Panels at Button", NO)];
-        [specs addObject:LCPSwitch(self, @"compactMenu", @"Compact Panels", NO)];
-        [specs addObject:LCPSwitch(self, @"roundTiles", @"Round Buttons", NO)];
+        [specs addObject:LCPGroupFooter(LCPGroup(LCLoc(@"effectStyle")), LCLoc(@"styleNote"))];
+        [specs addObject:LCPChips(self, @"morphStyle",
+            @[LCLoc(@"simple"), LCLoc(@"liquid"), LCLoc(@"liquidRefraction")],
+            @[@1, @2, @3], @2)];
 
-        // Glass Effect
-        [specs addObject:LCPGroup(@"Glass Effect")];
-        [specs addObject:LCPLink(self, @"glass", @"Glass Effect", [LiquidCCGlassController class])];
+        [specs addObject:LCPGroup(LCLoc(@"effectSpeed"))];
+        [specs addObject:LCPPillSlider(self, @"rate", 0.2, 2.0, 1.0, YES)];
 
-        // More
+        [specs addObject:LCPGroupFooter(LCPGroup(LCLoc(@"bounce")), LCLoc(@"bounceNote"))];
+        [specs addObject:LCPPillSlider(self, @"bounce", 0, 1, 0.5, NO)];
+
+        [specs addObject:LCPGroupFooter(LCPGroup(LCLoc(@"liquidGlass")), LCLoc(@"glassNote"))];
+        PSSpecifier *transparency = LCPLink(self, @"glass", LCLoc(@"transparency"), [LiquidCCGlassController class]);
+        NSString *lv = [LCPGetPref(@"glassLevel") isKindOfClass:[NSString class]] ? LCPGetPref(@"glassLevel") : @"lvMid";
+        [transparency setProperty:LCLoc(lv) forKey:@"value"];
+        [specs addObject:transparency];
+        [specs addObject:LCPSwitch(self, @"glass", LCLoc(@"glassSwitch"), YES)];
+        [specs addObject:LCPSwitch(self, @"glassTiles", LCLoc(@"glassTiles"), YES)];
+        [specs addObject:LCPSwitch(self, @"lens", LCLoc(@"lens"), YES)];
+        [specs addObject:LCPSwitch(self, @"tiltRim", LCLoc(@"tiltRim"), NO)];
+
+        [specs addObject:LCPGroup(LCLoc(@"panels"))];
+        [specs addObject:LCPSwitch(self, @"anchor", LCLoc(@"anchor"), YES)];
+        [specs addObject:LCPSwitch(self, @"compactMenu", LCLoc(@"compact"), NO)];
+        [specs addObject:LCPSwitch(self, @"roundTiles", LCLoc(@"roundBtns"), NO)];
+
+        [specs addObject:LCPGroupFooter(LCPGroup(nil), LCLoc(@"placeNote"))];
+        [specs addObject:LCPLink(self, @"place", LCLoc(@"displayPos"), [LiquidCCPlaceController class])];
+
         [specs addObject:LCPGroup(nil)];
-        [specs addObject:LCPLink(self, @"more", @"More", [LiquidCCMoreListController class])];
+        [specs addObject:LCPLink(self, @"more", LCLoc(@"more"), [LiquidCCMoreListController class])];
 
         _specifiers = [specs copy];
     }
@@ -63,8 +103,23 @@ extern char **environ;
     return v ?: [specifier propertyForKey:PSDefaultValueKey];
 }
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:PSKeyNameKey];
-    LCPSetPref(key, value);
+    LCPSetPref([specifier propertyForKey:PSKeyNameKey], value);
+}
+- (void)lc_askRespring {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:LCLoc(@"respringAsk") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:LCLoc(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:LCLoc(@"respring") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *act) {
+        pid_t pid = 0;
+        const char *args1[] = {"/usr/bin/sbreload", NULL};
+        const char *args2[] = {"/usr/bin/killall", "SpringBoard", NULL};
+        if (posix_spawn(&pid, "/usr/bin/sbreload", NULL, NULL, (char *const *)args1, environ) != 0 &&
+            posix_spawn(&pid, "/usr/bin/killall", NULL, NULL, (char *const *)args2, environ) != 0) {
+            UIAlertController *fail = [UIAlertController alertControllerWithTitle:LCLoc(@"respring") message:LCLoc(@"respringFail") preferredStyle:UIAlertControllerStyleAlert];
+            [fail addAction:[UIAlertAction actionWithTitle:LCLoc(@"close") style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:fail animated:YES completion:nil];
+        }
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 @end

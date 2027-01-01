@@ -110,7 +110,7 @@ static NSString * const LCCConfigPath = @"/var/mobile/Library/ControlCenter/CC27
 }
 - (LCGelView *)tileGlass:(CGRect)f in:(UIView *)p radius:(CGFloat)r {
     LCGelView *g = [self glass:f in:p radius:r];
-    g.useGlass = LCCPrefBool(@"glassTiles", NO);
+    g.useGlass = LCCPrefBool(@"glass", YES) && LCCPrefBool(@"glassTiles", YES);
     return g;
 }
 - (void)icon:(NSString *)n in:(UIView *)p size:(CGFloat)size color:(UIColor *)c {
@@ -164,7 +164,7 @@ static NSString * const LCCConfigPath = @"/var/mobile/Library/ControlCenter/CC27
 - (LCSlider *)slider:(CGRect)f in:(UIView *)p icon:(NSString *)n color:(UIColor *)c {
     LCSlider *v = [[LCSlider alloc] initWithFrame:f];
     v.radius = f.size.width / 2;
-    v.useGlass = LCCPrefBool(@"glassTiles", NO);
+    v.useGlass = LCCPrefBool(@"glass", YES) && LCCPrefBool(@"glassTiles", YES);
     UIImageView *i = Icon(n, 24 * _s, c);
     i.frame = CGRectMake(0, f.size.height - 58 * _s, f.size.width, 48 * _s);
     [v addSubview:i];
@@ -481,7 +481,7 @@ static NSString * const LCCConfigPath = @"/var/mobile/Library/ControlCenter/CC27
     }
     v.transform = CGAffineTransformMakeScale(0.92, 0.92);
     v.alpha = 0;
-    [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.72 - 0.25 * (1 - b) initialSpringVelocity:0.6 options:UIViewAnimationOptionCurveEaseOut animations:^{
+    [UIView animateWithDuration:0.55 / MIN(MAX(LCCPrefDouble(@"rate", 1.0), 0.2), 3.0) delay:0 usingSpringWithDamping:0.72 - 0.25 * (1 - b) initialSpringVelocity:0.6 options:UIViewAnimationOptionCurveEaseOut animations:^{
         v.transform = CGAffineTransformIdentity;
         v.alpha = 1;
     } completion:nil];

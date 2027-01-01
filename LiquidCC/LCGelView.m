@@ -48,7 +48,7 @@ static id LCCBend(NSInteger divisions, CGFloat amp) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        _useGlass = YES;
+        _useGlass = LCCPrefBool(@"glass", YES);
         CGFloat k = LCCGlassClarity();
         Class bc = NSClassFromString(@"CABackdropLayer");
         _backdrop = bc ? [bc layer] : [CALayer layer];
@@ -81,6 +81,7 @@ static id LCCBend(NSInteger divisions, CGFloat amp) {
         [self addTarget:self action:@selector(down) forControlEvents:UIControlEventTouchDown];
         [self addTarget:self action:@selector(up) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         [self light:CGPointZero];
+        [self setUseGlass:_useGlass];
         [[LCTiltMotion shared] add:self];
     }
     return self;
