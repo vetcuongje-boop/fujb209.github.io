@@ -4,7 +4,7 @@
 #import <objc/message.h>
 
 static CGFloat LCCClarity(void) {
-    NSNumber *n = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("glassClarity"), CFSTR("com.fujb-2009.liquidcc27")));
+    NSNumber *n = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("glassClarity"), CFSTR("com.fujb-2009.liquidcc")));
     return [n isKindOfClass:[NSNumber class]] ? MIN(MAX(n.doubleValue, 0), 1) : 0.7;
 }
 static id LCCFilter(NSString *type, NSString *key, CGFloat value) {

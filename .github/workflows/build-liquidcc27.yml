@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.name }})
-    runs-on: macos-14 # Theos can Xcode day du nen phai la runner macOS
+    runs-on: macos-latest # Theos can Xcode day du nen phai la runner macOS
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +58,4 @@ jobs:
           path: LiquidCC27/packages/*.deb
           if-no-files-found: error
 
-# spam build lan 2 (macos-14, roothide)
 
-# spam build lan 3 (macos-14, roothide)

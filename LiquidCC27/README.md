@@ -8,11 +8,11 @@ trên iOS 16.3 / iPhone XS Max.
 
 | Mục | Giá trị |
 | --- | --- |
-| Package | `com.fujb-2009.liquidcc27` |
-| Tên | LiquidCC27 |
-| Version | `1.0.0-beta` |
+| Package | `com.fujb-2009.liquidcc` |
+| Tên | CC27 |
+| Version | `1.0.19-beta` |
 | Tác giả | Sleeper2009 (Fujb) |
-| Preferences domain | `com.fujb-2009.liquidcc27` |
+| Preferences domain | `com.fujb-2009.liquidcc` |
 
 Các khoá tuỳ chỉnh (đọc bằng `CFPreferencesCopyAppValue` nên chạy đúng cả rootless lẫn roothide):
 
@@ -28,10 +28,10 @@ trên GitHub Actions, chạy mỗi lần push và cho tải file `.deb` về ở
 cd LiquidCC27
 export THEOS="$HOME/theos"
 
-# Dopamine (rootless) -> com.fujb-2009.liquidcc27_1.0.0-beta_iphoneos-arm64.deb
+# Dopamine (rootless) -> com.fujb-2009.liquidcc_1.0.19-beta_iphoneos-arm64.deb
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-# RootHide Bootstrap -> com.fujb-2009.liquidcc27_1.0.0-beta_iphoneos-arm64e.deb
+# RootHide Bootstrap -> com.fujb-2009.liquidcc_1.0.19-beta_iphoneos-arm64e.deb
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 ```
 

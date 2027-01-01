@@ -8,7 +8,7 @@
 static char kPanel;
 static BOOL Enabled(void) {
     // CFPreferences tu giai quyet dung duong dan tren rootless (Dopamine) va roothide (RootHide)
-    NSNumber *n = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("isTweakEnabled"), CFSTR("com.fujb-2009.liquidcc27")));
+    NSNumber *n = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("isTweakEnabled"), CFSTR("com.fujb-2009.liquidcc")));
     return [n isKindOfClass:[NSNumber class]] ? [n boolValue] : YES;
 }
 static void SetSystemHidden(UIViewController *vc, BOOL hidden) {
