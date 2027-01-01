@@ -21,8 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # rootless: Dopamine, palera1n rootless... (iphoneos-arm64) | roothide: RootHide Bootstrap (iphoneos-arm64e)
-          - { name: rootless, scheme: "rootless", arch: iphoneos-arm64 }
+          # Tam thoi chi build roothide (RootHide Bootstrap, iphoneos-arm64e) de test nhanh.
+          # Muon build ca Dopamine (rootless, iphoneos-arm64) thi them lai dong:
+          #   - { name: rootless, scheme: "rootless", arch: iphoneos-arm64 }
           - { name: roothide, scheme: "roothide", arch: iphoneos-arm64e }
     steps:
       - uses: actions/checkout@v4
