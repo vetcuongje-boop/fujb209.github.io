@@ -1,9 +1,0 @@
-Package: com.fujb-2009.liquidcc
-Name: CC27
-Version: 1.0.19-beta
-Architecture: iphoneos-arm64
-Description: Mang Trung tâm điều khiển kiểu iOS 27 với kính Liquid Glass lên iPhone (CC27 của Fujb). Vuốt trang để chuyển mục, slider độ sáng/âm lượng, đèn pin, tiết kiệm pin, bật tắt nhanh Wi-Fi, Bluetooth, chế độ máy bay. Hỗ trợ iOS 15 trở lên, đã thử trên iOS 16.3 / iPhone XS Max. Cần respring sau khi cài.
-Maintainer: sleeper2009
-Author: sleeper2009
-Section: Tweaks
-Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 15.0)

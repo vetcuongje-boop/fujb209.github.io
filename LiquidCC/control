@@ -1,0 +1,14 @@
+Package: com.fujb-2009.liquidcc
+Name: CC27
+Version: 1.0.19-beta
+Architecture: iphoneos-arm64
+Description: Mang Trung tâm điều khiển kiểu iOS 27 lên iPhone của bạn.
+ Mở bảng bằng hiệu ứng giọt nước, chỉnh độ trong suốt của kính Liquid Glass, tự thêm và đổi cỡ nút trên nhiều trang.
+ .
+ Bản này dành cho iPhone X trở về trước, chưa hỗ trợ iPhone XS trở lên và iPad. Hỗ trợ iOS 15 và iOS 16. Respring sau khi cài đặt.
+Maintainer: sleeper2009
+Author: sleeper2009
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Conflicts: com.evgeniy558.controlcenter18, com.cureux.cc26, xyz.cypwn.cc26, com.controlcenter26, com.dvntm.cc18, com.ray.cc18native, com.le17y17abd-eng.ccios18, pawxed.ccock18, com.matdev.moderncc, com.nicho1asdev.bigsurcenter, com.twickd.nicho1asdev.bigsurcenter, com.nightwind.jade, com.laughingquoll.prysm, com.tr1fecta.akara
+Replaces: com.evgeniy558.controlcenter18, com.cureux.cc26, xyz.cypwn.cc26, com.controlcenter26, com.dvntm.cc18, com.ray.cc18native, com.le17y17abd-eng.ccios18, pawxed.ccock18, com.matdev.moderncc, com.nicho1asdev.bigsurcenter, com.twickd.nicho1asdev.bigsurcenter, com.nightwind.jade, com.laughingquoll.prysm, com.tr1fecta.akara

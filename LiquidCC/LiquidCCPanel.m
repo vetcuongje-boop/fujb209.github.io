@@ -1,8 +1,11 @@
-#import "LCC27.h"
+#import "LiquidCCPanel.h"
+#import "LCGelView.h"
+#import "LiquidCCShared.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreTelephony/CTTelephonyNetworkInfo.h>
 #import <CoreTelephony/CTCarrier.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #import <dlfcn.h>
 
 static id Obj(id t, NSString *n) {
@@ -18,10 +21,16 @@ static void SetFlag(id t, NSString *n, BOOL v) {
     SEL s = NSSelectorFromString(n);
     if ([t respondsToSelector:s]) ((void (*)(id, SEL, BOOL))objc_msgSend)(t, s, v);
 }
+typedef void (^MRInfoBlock)(CFDictionaryRef);
 static void Media(int command) {
     void *h = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
     Boolean (*send)(int, id) = h ? (Boolean (*)(int, id))dlsym(h, "MRMediaRemoteSendCommand") : NULL;
     if (send) send(command, nil);
+}
+static void NowPlayingInfo(MRInfoBlock block) {
+    void *h = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
+    void (*getInfo)(dispatch_queue_t, MRInfoBlock) = h ? (void (*)(dispatch_queue_t, MRInfoBlock))dlsym(h, "MRMediaRemoteGetNowPlayingInfo") : NULL;
+    if (getInfo) getInfo(dispatch_get_main_queue(), block);
 }
 static UIImageView *Icon(NSString *name, CGFloat size, UIColor *color) {
     UIImage *i = [UIImage systemImageNamed:name withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightSemibold]];
@@ -43,11 +52,13 @@ static void OnTap(UIControl *c, void (^block)(void)) {
 #define GREEN [UIColor colorWithRed:0.35 green:0.80 blue:0.42 alpha:1]
 #define DIM [UIColor colorWithWhite:1 alpha:0.14]
 
-@interface LCC27Slider : LCC27Glass
+static NSString * const LCCConfigPath = @"/var/mobile/Library/ControlCenter/CC27ControlConfigurations.plist";
+
+@interface LCSlider : LCGelView
 @property (nonatomic) CGFloat value;
 @property (nonatomic, copy) void (^changed)(CGFloat);
 @end
-@implementation LCC27Slider { UIView *_fill; CGFloat _start; }
+@implementation LCSlider { UIView *_fill; CGFloat _start; }
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
         _fill = [UIView new];
@@ -75,18 +86,31 @@ static void OnTap(UIControl *c, void (^block)(void)) {
 }
 @end
 
-@implementation LCC27Controller {
+@implementation LCPanelController {
     UIScrollView *_scroll;
     CGFloat _s;
     NSArray<UIImageView *> *_dots;
+    UILabel *_npTitleMini, *_npTitleBig, *_npArtistBig;
+    UIView *_privacyPill;
+    NSDictionary *_modules;
 }
+
+#pragma mark - helpers
+
 - (CGRect)x:(CGFloat)x y:(CGFloat)y w:(CGFloat)w h:(CGFloat)h {
-    return CGRectMake(x * _s, y * _s, w * _s, h * _s);
+    CGFloat gridY = (y > 90) ? LCCPrefDouble(@"gridY", 0) : 0;
+    CGFloat compactK = LCCPrefBool(@"compactMenu", NO) ? 0.94 : 1.0;
+    return CGRectMake(x * _s, (y + gridY) * _s, w * _s * compactK, h * _s * compactK);
 }
-- (LCC27Glass *)glass:(CGRect)f in:(UIView *)p radius:(CGFloat)r {
-    LCC27Glass *g = [[LCC27Glass alloc] initWithFrame:f];
-    g.radius = r * _s;
+- (LCGelView *)glass:(CGRect)f in:(UIView *)p radius:(CGFloat)r {
+    LCGelView *g = [[LCGelView alloc] initWithFrame:f];
+    g.radius = LCCPrefBool(@"roundTiles", NO) ? MIN(f.size.width, f.size.height) / 2 : r * _s;
     [p addSubview:g];
+    return g;
+}
+- (LCGelView *)tileGlass:(CGRect)f in:(UIView *)p radius:(CGFloat)r {
+    LCGelView *g = [self glass:f in:p radius:r];
+    g.useGlass = LCCPrefBool(@"glassTiles", NO);
     return g;
 }
 - (void)icon:(NSString *)n in:(UIView *)p size:(CGFloat)size color:(UIColor *)c {
@@ -94,7 +118,6 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     v.frame = p.bounds;
     [p addSubview:v];
 }
-// Toggle: the circle is coloured from the real system state
 - (void)toggle:(CGRect)f in:(UIView *)p icon:(NSString *)n color:(UIColor *)on state:(BOOL (^)(void))state action:(void (^)(void))action {
     UIButton *b = [[UIButton alloc] initWithFrame:f];
     b.layer.cornerRadius = f.size.width / 2;
@@ -138,9 +161,10 @@ static void OnTap(UIControl *c, void (^block)(void)) {
         [p addSubview:b];
     }
 }
-- (LCC27Slider *)slider:(CGRect)f in:(UIView *)p icon:(NSString *)n color:(UIColor *)c {
-    LCC27Slider *v = [[LCC27Slider alloc] initWithFrame:f];
+- (LCSlider *)slider:(CGRect)f in:(UIView *)p icon:(NSString *)n color:(UIColor *)c {
+    LCSlider *v = [[LCSlider alloc] initWithFrame:f];
     v.radius = f.size.width / 2;
+    v.useGlass = LCCPrefBool(@"glassTiles", NO);
     UIImageView *i = Icon(n, 24 * _s, c);
     i.frame = CGRectMake(0, f.size.height - 58 * _s, f.size.width, 48 * _s);
     [v addSubview:i];
@@ -151,7 +175,7 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     return v;
 }
 - (void)pill:(CGRect)f in:(UIView *)p icon:(NSString *)n title:(NSString *)t sub:(NSString *)sub action:(void (^)(void))action {
-    LCC27Glass *g = [self glass:f in:p radius:f.size.height / _s / 2];
+    LCGelView *g = [self glass:f in:p radius:f.size.height / _s / 2];
     UIImageView *i = Icon(n, 24 * _s, UIColor.whiteColor);
     i.frame = [self x:13 y:13 w:40 h:40];
     [g addSubview:i];
@@ -160,9 +184,16 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     if (sub) [g addSubview:Text(sub, [self x:62 y:34 w:w h:17], 12 * _s, 0.6)];
     if (action) OnTap(g, action);
 }
+- (BOOL)moduleOn:(NSString *)key def:(BOOL)def {
+    id v = _modules[key];
+    return [v isKindOfClass:[NSNumber class]] ? [v boolValue] : def;
+}
+
+#pragma mark - pages
+
 - (void)pageGrid:(UIView *)p {
-    __weak LCC27Controller *me = self;
-    LCC27Glass *net = [self glass:[self x:38 y:130 w:149 h:149] in:p radius:32];
+    __weak LCPanelController *me = self;
+    LCGelView *net = [self glass:[self x:38 y:130 w:149 h:149] in:p radius:32];
     [self connectivity:[self x:13 y:13 w:54 h:54] in:net kind:0];
     [self toggle:[self x:81 y:13 w:54 h:54] in:net icon:@"dot.radiowaves.left.and.right" color:BLUE state:^BOOL{ return NO; } action:^{ [me open:@"com.apple.Preferences"]; }];
     [self connectivity:[self x:13 y:81 w:54 h:54] in:net kind:1];
@@ -171,14 +202,15 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     [self toggle:[self x:81 y:111 w:24 h:24] in:net icon:@"personalhotspot" color:GREEN state:^BOOL{ return NO; } action:^{ [me open:@"com.apple.Preferences"]; }];
     [self toggle:[self x:111 y:111 w:24 h:24] in:net icon:@"network" color:BLUE state:^BOOL{ return NO; } action:^{ [me open:@"com.apple.Preferences"]; }];
 
-    LCC27Glass *media = [self glass:[self x:203 y:130 w:149 h:149] in:p radius:32];
+    LCGelView *media = [self glass:[self x:203 y:130 w:149 h:149] in:p radius:32];
     UIView *art = [[UIView alloc] initWithFrame:[self x:13 y:13 w:52 h:52]];
     art.backgroundColor = DIM; art.layer.cornerRadius = 12 * _s;
     [media addSubview:art];
-    [media addSubview:Text(@"Không có nhạc", [self x:16 y:76 w:120 h:20], 13 * _s, 1)];
+    _npTitleMini = Text(@"Không có nhạc", [self x:16 y:76 w:120 h:20], 13 * _s, 1);
+    [media addSubview:_npTitleMini];
     [self transport:media y:100 spread:41 size:17];
 
-    LCC27Glass *torch = [self glass:[self x:38 y:295 w:66.5 h:66.5] in:p radius:33.25];
+    LCGelView *torch = [self tileGlass:[self x:38 y:295 w:66.5 h:66.5] in:p radius:33.25];
     [self icon:@"flashlight.off.fill" in:torch size:28 color:UIColor.whiteColor];
     OnTap(torch, ^{
         AVCaptureDevice *d = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
@@ -187,23 +219,26 @@ static void OnTap(UIControl *c, void (^block)(void)) {
             [d unlockForConfiguration];
         }
     });
-    LCC27Glass *shazam = [self glass:[self x:120.5 y:295 w:66.5 h:66.5] in:p radius:33.25];
+    LCGelView *shazam = [self tileGlass:[self x:120.5 y:295 w:66.5 h:66.5] in:p radius:33.25];
     [self icon:@"waveform" in:shazam size:28 color:UIColor.whiteColor];
-    LCC27Glass *lpm = [self glass:[self x:38 y:377.5 w:66.5 h:66.5] in:p radius:33.25];
+    OnTap(shazam, ^{ [me open:@"com.apple.musics"]; });
+    LCGelView *lpm = [self tileGlass:[self x:38 y:377.5 w:66.5 h:66.5] in:p radius:33.25];
     [self icon:@"battery.25" in:lpm size:25 color:UIColor.whiteColor];
     OnTap(lpm, ^{
         id saver = Shared(@"_CDBatterySaver", @"batterySaver");
         SEL s = NSSelectorFromString(@"setPowerMode:error:");
         if ([saver respondsToSelector:s]) ((BOOL (*)(id, SEL, NSInteger, NSError **))objc_msgSend)(saver, s, NSProcessInfo.processInfo.lowPowerModeEnabled ? 0 : 1, NULL);
     });
-    LCC27Glass *calc = [self glass:[self x:120.5 y:377.5 w:66.5 h:66.5] in:p radius:33.25];
-    [self icon:@"plus.forwardslash.minus" in:calc size:28 color:UIColor.whiteColor];
-    OnTap(calc, ^{ [me open:@"com.apple.calculator"]; });
+    if ([self moduleOn:@"calc" def:YES]) {
+        LCGelView *calc = [self tileGlass:[self x:120.5 y:377.5 w:66.5 h:66.5] in:p radius:33.25];
+        [self icon:@"plus.forwardslash.minus" in:calc size:28 color:UIColor.whiteColor];
+        OnTap(calc, ^{ [me open:@"com.apple.calculator"]; });
+    }
 
-    LCC27Slider *light = [self slider:[self x:203 y:295 w:66.5 h:149] in:p icon:@"sun.max.fill" color:UIColor.systemYellowColor];
+    LCSlider *light = [self slider:[self x:203 y:295 w:66.5 h:149] in:p icon:@"sun.max.fill" color:UIColor.systemYellowColor];
     light.value = UIScreen.mainScreen.brightness;
     light.changed = ^(CGFloat v) { UIScreen.mainScreen.brightness = v; };
-    LCC27Slider *vol = [self slider:[self x:285.5 y:295 w:66.5 h:149] in:p icon:@"speaker.wave.2.fill" color:UIColor.systemTealColor];
+    LCSlider *vol = [self slider:[self x:285.5 y:295 w:66.5 h:149] in:p icon:@"speaker.wave.2.fill" color:UIColor.systemTealColor];
     id av = Shared(@"AVSystemController", @"sharedAVSystemController");
     SEL get = NSSelectorFromString(@"getVolume:forCategory:"), set = NSSelectorFromString(@"setVolumeTo:forCategory:");
     float current = 0.5;
@@ -213,26 +248,34 @@ static void OnTap(UIControl *c, void (^block)(void)) {
         if ([av respondsToSelector:set]) ((BOOL (*)(id, SEL, float, id))objc_msgSend)(av, set, (float)v, @"Audio/Video");
     };
 
-    [self pill:[self x:38 y:460 w:149 h:66.5] in:p icon:@"moon.fill" title:@"Tập trung" sub:nil action:^{ [me open:@"com.apple.Preferences"]; }];
+    if ([self moduleOn:@"focus" def:YES])
+        [self pill:[self x:38 y:460 w:149 h:66.5] in:p icon:@"moon.fill" title:@"Tập trung" sub:nil action:^{ [me open:@"com.apple.Preferences"]; }];
     id lock = Shared(@"SBOrientationLockManager", @"sharedInstance");
-    [self pill:[self x:203 y:460 w:149 h:66.5] in:p icon:@"lock.rotation.open" title:@"Khóa xoay" sub:Flag(lock, @"isUserLocked") ? @"Đã khóa" : @"Đã mở" action:^{
-        Obj(lock, Flag(lock, @"isUserLocked") ? @"unlock" : @"lock");
-        [me reload];
-    }];
-    [self pill:[self x:38 y:542.5 w:149 h:66.5] in:p icon:@"record.circle" title:@"Ghi\nmàn hình" sub:nil action:nil];
-    LCC27Glass *dark = [self glass:[self x:203 y:542.5 w:66.5 h:66.5] in:p radius:33.25];
-    [self icon:@"circle.lefthalf.filled" in:dark size:30 color:UIColor.whiteColor];
-    OnTap(dark, ^{
-        id mode = [NSClassFromString(@"UISUserInterfaceStyleMode") new];
-        @try { [mode setValue:[[mode valueForKey:@"modeValue"] integerValue] == 2 ? @1 : @2 forKey:@"modeValue"]; } @catch (__unused NSException *e) {}
-    });
+    if ([self moduleOn:@"rotation" def:YES])
+        [self pill:[self x:[self moduleOn:@"focus" def:YES] ? 203 : 38 y:460 w:149 h:66.5] in:p icon:@"lock.rotation.open" title:@"Khóa xoay" sub:Flag(lock, @"isUserLocked") ? @"Đã khóa" : @"Đã mở" action:^{
+            Obj(lock, Flag(lock, @"isUserLocked") ? @"unlock" : @"lock");
+            [me reloadPanel];
+        }];
+    if ([self moduleOn:@"recording" def:YES])
+        [self pill:[self x:38 y:542.5 w:149 h:66.5] in:p icon:@"record.circle" title:@"Ghi\nmàn hình" sub:nil action:nil];
+    if ([self moduleOn:@"dark" def:YES]) {
+        LCGelView *dark = [self tileGlass:[self x:203 y:542.5 w:66.5 h:66.5] in:p radius:33.25];
+        [self icon:@"circle.lefthalf.filled" in:dark size:30 color:UIColor.whiteColor];
+        OnTap(dark, ^{
+            id mode = [NSClassFromString(@"UISUserInterfaceStyleMode") new];
+            @try { [mode setValue:[[mode valueForKey:@"modeValue"] integerValue] == 2 ? @1 : @2 forKey:@"modeValue"]; } @catch (__unused NSException *e) {}
+        });
+    }
 }
 - (void)pageMedia:(UIView *)p {
-    LCC27Glass *card = [self glass:[self x:38 y:171 w:314 h:561] in:p radius:40];
+    LCGelView *card = [self glass:[self x:38 y:171 w:314 h:561] in:p radius:40];
     UIView *art = [[UIView alloc] initWithFrame:[self x:24 y:24 w:266 h:266]];
     art.backgroundColor = DIM; art.layer.cornerRadius = 14 * _s;
     [card addSubview:art];
-    [card addSubview:Text(@"Không có nhạc", [self x:24 y:316 w:220 h:22], 15 * _s, 1)];
+    _npTitleBig = Text(@"Không có nhạc", [self x:24 y:310 w:240 h:22], 15 * _s, 1);
+    [card addSubview:_npTitleBig];
+    _npArtistBig = Text(@"", [self x:24 y:334 w:240 h:18], 12 * _s, 0.6);
+    [card addSubview:_npArtistBig];
     [card addSubview:Text(@"•••", [self x:262 y:316 w:30 h:22], 15 * _s, 0.6)];
     UIView *bar = [[UIView alloc] initWithFrame:[self x:24 y:358 w:266 h:7]];
     bar.backgroundColor = [UIColor colorWithWhite:1 alpha:0.35]; bar.layer.cornerRadius = 3.5 * _s;
@@ -252,20 +295,85 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     NSArray *icons = @[@"wifi", @"dot.radiowaves.left.and.right", @"chart.bar.fill", @""];
     for (int i = 0; i < 4; i++) {
         CGFloat x = 38 + (i % 2) * 165, y = 212.5 + (i / 2) * 165;
-        LCC27Glass *g = [self glass:[self x:x y:y w:149 h:149] in:p radius:36];
+        LCGelView *g = [self glass:[self x:x y:y w:149 h:149] in:p radius:36];
         [g addSubview:Text(titles[i], [self x:18 y:108 w:125 h:20], 14 * _s, 1)];
         CGRect c = [self x:x + 13 y:y + 13 w:40 h:40];
         if (i == 0) [self connectivity:c in:p kind:1];
         else if (i == 3) [self connectivity:c in:p kind:2];
-        else [self toggle:c in:p icon:icons[i] color:i == 2 ? GREEN : BLUE state:^BOOL{ return i == 2; } action:^{ [self open:@"com.apple.Preferences"]; }];
+        else { __weak LCPanelController *me = self; [self toggle:c in:p icon:icons[i] color:i == 2 ? GREEN : BLUE state:^BOOL{ return i == 2; } action:^{ [me open:@"com.apple.Preferences"]; }]; }
     }
-    [self pill:[self x:38 y:542.5 w:314 h:66.5] in:p icon:@"personalhotspot" title:@"Điểm truy cập" sub:@"Cài đặt" action:^{ [self open:@"com.apple.Preferences"]; }];
-    [self pill:[self x:38 y:624.5 w:314 h:66.5] in:p icon:@"network" title:@"VPN" sub:@"Cài đặt" action:^{ [self open:@"com.apple.Preferences"]; }];
+    __weak LCPanelController *me = self;
+    [self pill:[self x:38 y:542.5 w:314 h:66.5] in:p icon:@"personalhotspot" title:@"Điểm truy cập" sub:@"Cài đặt" action:^{ [me open:@"com.apple.Preferences"]; }];
+    [self pill:[self x:38 y:624.5 w:314 h:66.5] in:p icon:@"network" title:@"VPN" sub:@"Cài đặt" action:^{ [me open:@"com.apple.Preferences"]; }];
 }
-- (void)reload {
+
+#pragma mark - top buttons (plus / power / privacy)
+
+- (UIButton *)topButton:(NSString *)icon in:(UIView *)p at:(CGPoint)pt action:(void (^)(void))action {
+    CGFloat sz = 36 * _s;
+    UIButton *b = [[UIButton alloc] initWithFrame:CGRectMake(pt.x, pt.y, sz, sz)];
+    b.layer.cornerRadius = sz / 2;
+    b.backgroundColor = DIM;
+    [b setImage:Icon(icon, 18 * _s, UIColor.whiteColor).image forState:UIControlStateNormal];
+    OnTap(b, action);
+    [p addSubview:b];
+    return b;
+}
+- (void)showGallery {
+    __weak LCPanelController *me = self;
+    UIView *sheet = [[UIView alloc] initWithFrame:self.view.bounds];
+    sheet.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    UIView *card = [[LCGelView alloc] initWithFrame:[self x:38 y:180 w:314 h:430]];
+    ((LCGelView *)card).radius = 28 * _s;
+    [sheet addSubview:card];
+    [card addSubview:Text(@"Thêm nút", [self x:24 y:20 w:200 h:24], 17 * _s, 1)];
+    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
+    done.frame = [self x:238 y:16 w:52 h:32];
+    [done setTitle:@"Xong" forState:UIControlStateNormal];
+    OnTap(done, ^{ [sheet removeFromSuperview]; });
+    [card addSubview:done];
+    NSArray *items = @[@[@"focus", @"Tập trung"], @[@"calc", @"Máy tính"], @[@"dark", @"Chế độ tối"], @[@"recording", @"Ghi màn hình"], @[@"rotation", @"Khóa xoay"]];
+    CGFloat y = 64;
+    for (NSArray *it in items) {
+        NSString *key = it[0];
+        UISwitch *sw = [[UISwitch alloc] initWithFrame:[self x:242 y:y w:52 h:32]];
+        sw.on = [self moduleOn:key def:YES];
+        sw.tag = [items indexOfObject:it];
+        [sw addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
+            LCPanelController *strongMe = me; if (!strongMe) return;
+            NSMutableDictionary *m = [[NSMutableDictionary alloc] initWithDictionary:strongMe->_modules ?: @{}];
+            m[key] = @(sw.on);
+            strongMe->_modules = m;
+            [[NSFileManager defaultManager] createDirectoryAtPath:[LCCConfigPath stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+            [@{@"modules": m} writeToFile:LCCConfigPath atomically:YES];
+            [strongMe reloadPanel];
+        }] forControlEvents:UIControlEventValueChanged];
+        [card addSubview:Text(it[1], [self x:24 y:y + 4 w:200 h:22], 15 * _s, 1)];
+        [card addSubview:sw];
+        y += 52;
+    }
+    [self.view addSubview:sheet];
+}
+- (void)showPowerMenu {
+    Class sbui = objc_getClass("SBUIController");
+    id shared = sbui ? Obj(sbui, @"sharedInstance") : nil;
+    SEL s = NSSelectorFromString(@"presentPowerDownTransientOverlay");
+    if ([shared respondsToSelector:s]) { ((void (*)(id, SEL))objc_msgSend)(shared, s); return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"CC27" message:@"Không mở được menu nguồn." preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark - reload / lifecycle
+
+- (void)reloadPanel {
     for (UIView *v in [self.view.subviews copy]) [v removeFromSuperview];
+    _npTitleMini = _npTitleBig = _npArtistBig = nil;
+    NSDictionary *cfg = [NSDictionary dictionaryWithContentsOfFile:LCCConfigPath];
+    _modules = [cfg[@"modules"] isKindOfClass:[NSDictionary class]] ? cfg[@"modules"] : @{};
     CGSize size = self.view.bounds.size;
     _s = size.width / 390.0;
+    CGFloat statusY = LCCPrefDouble(@"statusY", 0);
     _scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
     _scroll.pagingEnabled = YES;
     _scroll.showsVerticalScrollIndicator = NO;
@@ -285,24 +393,35 @@ static void OnTap(UIControl *c, void (^block)(void)) {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     carrier = [CTTelephonyNetworkInfo new].serviceSubscriberCellularProviders.allValues.firstObject.carrierName ?: @"";
 #pragma clang diagnostic pop
-    [self.view addSubview:Text(carrier, [self x:72 y:80 w:170 h:20], 15 * _s, 1)];
+    [self.view addSubview:Text(carrier, [self x:72 y:80 + statusY w:170 h:20], 15 * _s, 1)];
     UIImageView *signal = Icon(@"cellularbars", 14 * _s, UIColor.whiteColor);
-    signal.frame = [self x:44 y:80 w:24 h:20];
+    signal.frame = [self x:44 y:80 + statusY w:24 h:20];
     [self.view addSubview:signal];
-    UILabel *battery = Text([NSString stringWithFormat:@"%.0f %%", MAX(0, UIDevice.currentDevice.batteryLevel) * 100], [self x:250 y:80 w:60 h:20], 15 * _s, 1);
+    UILabel *battery = Text([NSString stringWithFormat:@"%.0f %%", MAX(0, UIDevice.currentDevice.batteryLevel) * 100], [self x:250 y:80 + statusY w:60 h:20], 15 * _s, 1);
     battery.textAlignment = NSTextAlignmentRight;
     [self.view addSubview:battery];
     UIImageView *cell = Icon(@"battery.75", 18 * _s, UIColor.whiteColor);
-    cell.frame = [self x:314 y:80 w:32 h:20];
+    cell.frame = [self x:314 y:80 + statusY w:32 h:20];
     [self.view addSubview:cell];
     UIImageView *wifi = Icon(@"wifi", 14 * _s, UIColor.whiteColor);
-    wifi.frame = [self x:141 y:80 w:20 h:20];
+    wifi.frame = [self x:141 y:80 + statusY w:20 h:20];
     [self.view addSubview:wifi];
-    for (int i = 0; i < 2; i++) {
-        UIImageView *b = Icon(i ? @"power" : @"plus", 20 * _s, UIColor.whiteColor);
-        b.frame = [self x:i ? 327 : 27 y:19 w:36 h:36];
-        [self.view addSubview:b];
+
+    __weak LCPanelController *me = self;
+    CGFloat baseY = (19 + statusY) * _s;
+    [self topButton:@"plus" in:self.view at:CGPointMake((236 + LCCPrefDouble(@"plusX", 0)) * _s, baseY + LCCPrefDouble(@"plusY", 0) * _s) action:^{ [me showGallery]; }];
+    if (!LCCPrefBool(@"privacyHidden", NO)) {
+        _privacyPill = [[UIView alloc] initWithFrame:[self x:120 y:108 + statusY w:150 h:34]];
+        _privacyPill.backgroundColor = DIM; _privacyPill.layer.cornerRadius = 17 * _s; _privacyPill.hidden = YES;
+        [_privacyPill addSubview:Text(@"Quyền riêng tư", [self x:38 y:7 w:110 h:20], 13 * _s, 1)];
+        UIImageView *sh = Icon(@"hand.raised.fill", 16 * _s, UIColor.whiteColor);
+        sh.frame = [self x:12 y:8 w:20 h:20];
+        [_privacyPill addSubview:sh];
+        [self.view addSubview:_privacyPill];
+        [self topButton:@"hand.raised.fill" in:self.view at:CGPointMake((283 + LCCPrefDouble(@"privacyX", 0)) * _s, baseY + LCCPrefDouble(@"privacyY", 0) * _s) action:^{ LCPanelController *s2 = me; if (s2) s2->_privacyPill.hidden = !s2->_privacyPill.hidden; }];
     }
+    [self topButton:@"power" in:self.view at:CGPointMake((330 + LCCPrefDouble(@"powerX", 0)) * _s, baseY + LCCPrefDouble(@"powerY", 0) * _s) action:^{ [me showPowerMenu]; }];
+
     NSMutableArray *dots = [NSMutableArray array];
     NSArray *names = @[@"heart.fill", @"music.note", @"antenna.radiowaves.left.and.right"];
     for (int i = 0; i < 3; i++) {
@@ -315,6 +434,22 @@ static void OnTap(UIControl *c, void (^block)(void)) {
         [dots addObject:d];
     }
     _dots = dots;
+    [self refreshNowPlaying];
+}
+- (void)refreshNowPlaying {
+    __weak LCPanelController *me = self;
+    NowPlayingInfo(^(CFDictionaryRef info) {
+        if (!info) return;
+        NSDictionary *d = (__bridge NSDictionary *)info;
+        NSString *title = d[@"kMRMediaRemoteNowPlayingInfoTitle"];
+        NSString *artist = d[@"kMRMediaRemoteNowPlayingInfoArtist"];
+        LCPanelController *s3 = me;
+        if (s3 && [title isKindOfClass:[NSString class]] && title.length) {
+            s3->_npTitleMini.text = title;
+            s3->_npTitleBig.text = title;
+            s3->_npArtistBig.text = [artist isKindOfClass:[NSString class]] ? artist : @"";
+        }
+    });
 }
 - (void)dot:(UITapGestureRecognizer *)g {
     [[UISelectionFeedbackGenerator new] selectionChanged];
@@ -328,13 +463,37 @@ static void OnTap(UIControl *c, void (^block)(void)) {
     NSInteger page = lround(s.contentOffset.y / MAX(1, s.bounds.size.height));
     for (UIImageView *d in _dots) d.alpha = d.tag == page ? 1 : 0.4;
 }
+- (void)animateInMorph {
+    if (!LCCPrefBool(@"menuMorph", YES)) return;
+    long style = LCCMorphStyle();
+    CGFloat b = LCCPrefDouble(@"bounce", 0.5);
+    UIView *v = self.view;
+    if (LCCPrefBool(@"anchor", NO)) {
+        // Mo bang tu nut "+" (anchor point dat tai vi tri nut plus)
+        CGPoint plus = CGPointMake((254 + LCCPrefDouble(@"plusX", 0)) * _s, (37 + LCCPrefDouble(@"plusY", 0)) * _s);
+        v.layer.anchorPoint = CGPointMake(plus.x / MAX(1, v.bounds.size.width), plus.y / MAX(1, v.bounds.size.height));
+        v.frame = CGRectMake(0, 0, v.bounds.size.width, v.bounds.size.height);
+    }
+    if (style == 1) { // Simple
+        v.alpha = 0;
+        [UIView animateWithDuration:0.25 animations:^{ v.alpha = 1; }];
+        return;
+    }
+    v.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    v.alpha = 0;
+    [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.72 - 0.25 * (1 - b) initialSpringVelocity:0.6 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        v.transform = CGAffineTransformIdentity;
+        v.alpha = 1;
+    } completion:nil];
+}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self reload];
-    [[LCC27Motion shared] start];
+    [self reloadPanel];
+    [self animateInMorph];
+    [[LCTiltMotion shared] start];
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [[LCC27Motion shared] stop];
+    [[LCTiltMotion shared] stop];
 }
 @end
