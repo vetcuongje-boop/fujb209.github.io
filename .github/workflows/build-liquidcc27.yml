@@ -81,7 +81,10 @@ jobs:
           # de doc duoc ngay tren trang run ma khong can mo log day du.
           set +e
           "$HOME/theos/toolchain/linux/iphone/bin/clang" --version > /tmp/clang.log 2>&1 || echo "::error::CLANG_FAIL: $(head -c 300 /tmp/clang.log)"
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}" > /tmp/build.log 2>&1
+          # ARCHS=arm64 ke ca voi roothide: slice arm64e build tren Linux mang ABI cu,
+          # iOS 15+ tren A12+ tu choi nap ("code signature invalid"). Slice arm64 don
+          # van nap duoc vao process arm64e; control giu iphoneos-arm64e cho Bootstrap.
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}" ARCHS=arm64 > /tmp/build.log 2>&1
           rc=$?
           tail -n 30 /tmp/build.log
           grep -E "error:|fatal error|Error [0-9]|No such file|not found|undefined symbol|requires|does not exist|You do not have" /tmp/build.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done

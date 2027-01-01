@@ -2,10 +2,17 @@
 #   Dopamine / palera1n rootless:  make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 #   RootHide Bootstrap:            make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 TARGET := iphone:clang:latest:15.0
-ARCHS = arm64 arm64e
-INSTALL_TARGET_PROCESSES = SpringBoard
-
 THEOS_PACKAGE_SCHEME ?= rootless
+# arm64e tren Linux toolchain chi ra ABI cu: iOS 15+ tu choi nap vao process arm64e
+# tren A12+ (Settings bao "code signature invalid", tweak khong chay). Ban roothide
+# dung slice arm64 don nhu ban goc Fujb: van nap duoc vao process arm64e tren
+# RootHide Bootstrap, con Architecture trong control van la iphoneos-arm64e.
+ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
+ARCHS = arm64
+else
+ARCHS = arm64 arm64e
+endif
+INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk
 
