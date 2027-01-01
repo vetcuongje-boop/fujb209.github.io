@@ -34,13 +34,13 @@ jobs:
       - name: Cai cong cu (gmake, ldid)
         run: brew install make ldid
 
-      - name: Cai Theos (roothide fork) + iOS 16.5 SDK
+      - name: Cai Theos (roothide fork)
         run: |
           # Bat buoc fork roothide/theos: upstream khong co package scheme "roothide".
+          # Khong chep SDK 16.5 ban cat gon vao nhu job Ubuntu: Preferences.framework
+          # trong ban cat gon chi co .tbd nen Apple ld bao "framework 'Preferences' not found".
+          # De Theos dung SDK day du cua Xcode qua xcrun (cach nay da build xanh truoc day).
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
-          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/sdks"
-          mkdir -p "$HOME/theos/sdks"
-          cp -R "$HOME/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
       - name: Dat Architecture trong control
@@ -128,6 +128,35 @@ jobs:
           if [ $rc -ne 0 ]; then echo "::error::BUILD_FAIL rc=$rc"; exit $rc; fi
           ls -la packages
           for f in packages/*.deb; do echo "== $f"; dpkg-deb -f "$f"; dpkg-deb -c "$f"; done
+
+      - name: Phan tich Mach-O sau build (doc qua annotation)
+        working-directory: LiquidCC
+        run: |
+          python3 - <<'PYEOF'
+          import struct, glob, os
+          CMDS={0x2:"SYMTAB",0x1C:"ID_DYLIB",0x80000022:"DYLD_INFO_ONLY",0x22:"DYLD_INFO",0x26:"FUNCTION_STARTS",0x80000028:"CHAINED_FIXUPS",0x80000029:"EXPORTS_TRIE",0x1D:"ENCRYPTION_INFO",0x2C:"ENCRYPTION_INFO64",0x32:"BUILD_VERSION",0x1E:"CODE_SIGNATURE",0x8000001C:"RPATH",0x80000018:"LOAD_UPWARD_DYLIB",0xC:"LOAD_DYLIB",0x8000001D:"LOAD_WEAK_DYLIB"}
+          # LC_DYLD_INFO_ONLY = 0x22|LC_REQ_DYLD(0x80000000) = 0x80000022; LC_DYLD_CHAINED_FIXUPS = 0x80000034? (xac minh ben duoi bang in tat ca cmd)
+          def dump(path):
+              data=open(path,"rb").read()
+              magic=struct.unpack_from("<I",data,0)[0]
+              if magic==0xCAFEBABE:
+                  n=struct.unpack_from(">I",data,4)[0]; offs=[]
+                  for i in range(n):
+                      ct,cs,o,sz=struct.unpack_from(">IIII",data,8+i*20); offs.append((ct,cs,o))
+              else:
+                  offs=[struct.unpack_from("<II",data,4)+(0,)]
+              for ct,cs,o in offs:
+                  ncmds=struct.unpack_from("<I",data,o+16)[0]
+                  names=[]; p=o+32
+                  for _ in range(ncmds):
+                      cmd,csz=struct.unpack_from("<II",data,p)
+                      names.append(CMDS.get(cmd,hex(cmd)))
+                      p+=csz
+                  print(f"::warning::MACHO {os.path.basename(os.path.dirname(path))}/{os.path.basename(path)} cpu=0x{ct:x} sub=0x{cs:x} cmds={','.join(names)}")
+          for pat in [".theos/obj/arm64e/LiquidCC.dylib",".theos/obj/arm64e/LiquidCCPrefs.bundle/LiquidCCPrefs"]:
+              for f in glob.glob(pat):
+                  dump(f)
+          PYEOF
 
       - uses: actions/upload-artifact@v4
         with:
